@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ring Tally</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one narrow column, status on top, a large total card, then ring info and PIN-protected actions. */
+:root {
+  --bg: #eef2f1;
+  --surface: #ffffff;
+  --ink: #12201e;
+  --muted: #5a6b68;
+  --accent: #0b6b61;
+  --accent-ink: #ffffff;
+  --line: #d3dcda;
+  --good: #1a7f4b;
+  --warn: #b4540a;
+  --bad: #b3261e;
+  --font-display: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1514;
+    --surface: #152321;
+    --ink: #e6f0ee;
+    --muted: #93a8a4;
+    --accent: #4fd1bf;
+    --accent-ink: #062a25;
+    --line: #26403c;
+    --good: #5bd48f;
+    --warn: #f0a35c;
+    --bad: #ff8a80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1514;
+  --surface: #152321;
+  --ink: #e6f0ee;
+  --muted: #93a8a4;
+  --accent: #4fd1bf;
+  --accent-ink: #062a25;
+  --line: #26403c;
+  --good: #5bd48f;
+  --warn: #f0a35c;
+  --bad: #ff8a80;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.45;
+}
+main { max-width: 480px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: 0.01em; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.pill[data-state="on"] { color: var(--good); border-color: var(--good); }
+.pill[data-state="on"] .dot { background: var(--good); }
+.pill[data-state="wait"] { color: var(--warn); border-color: var(--warn); }
+.pill[data-state="wait"] .dot { background: var(--warn); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.total { text-align: center; padding: 28px 16px 22px; }
+.label { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.count { font-family: var(--font-display); font-weight: 600; font-size: clamp(72px, 24vw, 112px); line-height: 1.05; font-variant-numeric: tabular-nums; margin: 6px 0 2px; word-break: break-all; }
+.count.bump { animation: bump 180ms ease-out; }
+@keyframes bump { from { transform: scale(1.06); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .count.bump { animation: none; } }
+.sub { color: var(--muted); font-size: 14px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.row > * { flex: 1 1 140px; }
+button {
+  font: inherit; font-weight: 600; min-height: 48px; padding: 10px 16px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer;
+}
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.danger { color: var(--bad); border-color: var(--bad); }
+button:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.facts { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; margin: 0; font-size: 15px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--font-display); font-variant-numeric: tabular-nums; text-align: right; }
+.msg { font-size: 14px; color: var(--muted); min-height: 20px; }
+.msg.err { color: var(--bad); }
+.notice { border-color: var(--warn); }
+.notice p { margin: 0 0 10px; font-size: 15px; }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
+.switch input { width: 22px; height: 22px; accent-color: var(--accent); }
+details summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+pre { margin: 10px 0 0; padding: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-family: var(--font-display); font-size: 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; }
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: none; align-items: flex-end; justify-content: center; padding: 16px; z-index: 10; }
+.overlay.open { display: flex; }
+.sheet { width: 100%; max-width: 480px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.sheet h2 { margin: 0; font-size: 18px; }
+.sheet label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
+input[type="password"], input[type="number"], input[type="text"] {
+  font: inherit; font-family: var(--font-display); font-size: 20px; min-height: 48px; padding: 8px 12px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%;
+}
+.shake { animation: shake 300ms; }
+@keyframes shake { 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Ring Tally</h1>
+    <span class="pill" id="status" data-state="off"><span class="dot"></span><span id="statusText">Not connected</span></span>
+  </header>
+
+  <section class="card total" aria-live="polite">
+    <div class="label">Total count</div>
+    <div class="count" id="count">0</div>
+    <div class="sub" id="since">Counting since first use</div>
+  </section>
+
+  <section class="card notice" id="pinNotice" hidden>
+    <p>Set a PIN first. Without one, anyone can reset your total.</p>
+    <button class="primary" id="btnSetPin" type="button">Set PIN</button>
+  </section>
+
+  <div class="row">
+    <button class="primary" id="btnConnect" type="button">Connect to ring</button>
+    <button id="btnDisconnect" type="button" disabled>Disconnect</button>
+  </div>
+  <div class="msg" id="msg" role="status"></div>
+
+  <section class="card">
+    <dl class="facts">
+      <dt>Ring display</dt><dd id="ringVal">–</dd>
+      <dt>Last press</dt><dd id="lastPress">–</dd>
+      <dt>Device</dt><dd id="devName">–</dd>
+    </dl>
+  </section>
+
+  <section class="card switch">
+    <label for="wake">Keep screen on while counting</label>
+    <input type="checkbox" id="wake">
+  </section>
+
+  <section class="card">
+    <div class="label" style="margin-bottom:10px">Protected by PIN</div>
+    <div class="row">
+      <button class="danger" id="btnReset" type="button">Reset total</button>
+      <button id="btnSetTotal" type="button">Set total</button>
+      <button id="btnChangePin" type="button">Change PIN</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Ring data log</summary>
+      <pre id="log">No data yet.</pre>
+    </details>
+  </section>
+</main>
+
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+  <form class="sheet" id="dlg" autocomplete="off">
+    <h2 id="dlgTitle"></h2>
+    <label id="lblOld" for="fOld"><span id="lblOldText">PIN</span><input type="password" id="fOld" inputmode="numeric" pattern="[0-9]*" maxlength="8"></label>
+    <label id="lblNew" for="fNew"><span id="lblNewText">New PIN</span><input type="password" id="fNew" inputmode="numeric" pattern="[0-9]*" maxlength="8"></label>
+    <label id="lblNum" for="fNum"><span>New total</span><input type="number" id="fNum" inputmode="numeric" min="0" step="1"></label>
+    <div class="msg" id="dlgMsg" role="alert"></div>
+    <div class="row">
+      <button type="button" id="dlgCancel">Cancel</button>
+      <button type="submit" class="primary" id="dlgOk">Confirm</button>
+    </div>
+  </form>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var SERVICE = 0xAE30, NOTIFY = 0xAE02;
+  var KEY = "ringtally.v1";
+  var $ = function (id) { return document.getElementById(id); };
+
+  var S = { total: 0, lastRing: null, since: null, lastPress: null, salt: null, pinHash: null };
+  try { var raw = localStorage.getItem(KEY); if (raw) Object.assign(S, JSON.parse(raw)); } catch (e) {}
+  if (!S.since) S.since = Date.now();
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+  var device = null, server = null, ch = null, wantConnected = false, retries = 0, wakeLock = null;
+  var logLines = [];
+
+  function fmtDate(t) { return new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
+  function setMsg(t, err) { var m = $("msg"); m.textContent = t || ""; m.className = "msg" + (err ? " err" : ""); }
+  function setStatus(state, text) { $("status").dataset.state = state; $("statusText").textContent = text; }
+
+  function render(bump) {
+    var c = $("count");
+    c.textContent = String(S.total);
+    if (bump) { c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump"); }
+    $("since").textContent = "Counting since " + fmtDate(S.since);
+    $("ringVal").textContent = S.lastRing === null ? "–" : String(S.lastRing);
+    $("lastPress").textContent = S.lastPress ? fmtDate(S.lastPress) : "–";
+    $("devName").textContent = device && device.name ? device.name : "–";
+    $("pinNotice").hidden = !!S.pinHash;
+  }
+
+  function hex(dv) {
+    var a = [];
+    for (var i = 0; i < dv.byteLength; i++) a.push(("0" + dv.getUint8(i).toString(16)).slice(-2));
+    return a.join(" ").toUpperCase();
+  }
+  function addLog(line) {
+    logLines.unshift(new Date().toLocaleTimeString() + "  " + line);
+    logLines = logLines.slice(0, 40);
+    $("log").textContent = logLines.join("\n");
+  }
+
+  // Packet AA 03 hh ll carries the ring's own count. Other packet types are logged and ignored.
+  function onPacket(dv) {
+    var h = hex(dv);
+    if (dv.byteLength >= 4 && dv.getUint8(0) === 0xAA && dv.getUint8(1) === 0x03) {
+      var r = (dv.getUint8(2) << 8) | dv.getUint8(3);
+      addLog(h + "  count " + r);
+      applyRing(r);
+    } else {
+      addLog(h + "  ignored");
+    }
+  }
+
+  function applyRing(r) {
+    var gained = 0;
+    if (S.lastRing === null) {
+      S.lastRing = r;
+      setMsg("Synced to the ring at " + r + ". Your next press counts.");
+    } else if (r > S.lastRing) {
+      gained = r - S.lastRing; S.lastRing = r;
+    } else if (r < S.lastRing) {
+      gained = r; S.lastRing = r; // ring was reset on the device; the total stays
+    }
+    if (gained > 0) { S.total += gained; S.lastPress = Date.now(); setMsg(""); }
+    save(); render(gained > 0);
+  }
+
+  async function openLink() {
+    server = await device.gatt.connect();
+    var svc = await server.getPrimaryService(SERVICE);
+    ch = await svc.getCharacteristic(NOTIFY);
+    ch.addEventListener("characteristicvaluechanged", function (e) { onPacket(e.target.value); });
+    await ch.startNotifications();
+    retries = 0;
+    setStatus("on", "Connected");
+    $("btnConnect").disabled = true; $("btnDisconnect").disabled = false;
+    addLog("connected to " + (device.name || "device"));
+    render(false);
+  }
+
+  async function connect() {
+    if (!navigator.bluetooth) {
+      setMsg("This browser has no Web Bluetooth. Open this page in Chrome on Android.", true);
+      return;
+    }
+    try {
+      setMsg("Choose your ring in the list.");
+      device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
+      device.addEventListener("gattserverdisconnected", onDrop);
+      wantConnected = true;
+      setStatus("wait", "Connecting");
+      await openLink();
+      setMsg("");
+    } catch (e) {
+      wantConnected = false;
+      setStatus("off", "Not connected");
+      var why = e && e.name ? e.name + ": " + (e.message || "") : String(e);
+      if (e && e.name === "NotFoundError") setMsg("No ring chosen. Wake the ring, close BST Life, and try again.", true);
+      else if (e && (e.name === "SecurityError" || e.name === "NotAllowedError")) setMsg("Bluetooth is blocked in this view. Open the page directly in Chrome. (" + why + ")", true);
+      else setMsg("Could not connect. " + why, true);
+      addLog("connect failed: " + why);
+    }
+  }
+
+  function onDrop() {
+    $("btnConnect").disabled = false; $("btnDisconnect").disabled = true;
+    addLog("link dropped");
+    if (!wantConnected) { setStatus("off", "Not connected"); return; }
+    setStatus("wait", "Reconnecting");
+    tryAgain();
+  }
+  async function tryAgain() {
+    if (!wantConnected || retries >= 8) {
+      setStatus("off", "Not connected");
+      if (wantConnected) setMsg("Lost the ring. Tap Connect to pair again. Presses made meanwhile are added when it reconnects.", true);
+      wantConnected = false;
+      return;
+    }
+    retries++;
+    await new Promise(function (r) { setTimeout(r, Math.min(1500 * retries, 8000)); });
+    if (!wantConnected) return;
+    try { await openLink(); setMsg(""); } catch (e) { tryAgain(); }
+  }
+  function disconnect() {
+    wantConnected = false;
+    try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch (e) {}
+    setStatus("off", "Not connected");
+    $("btnConnect").disabled = false; $("btnDisconnect").disabled = true;
+  }
+
+  // Screen wake lock
+  async function setWake(on) {
+    try {
+      if (on && navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen");
+      else if (wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch (e) { setMsg("Could not keep the screen on.", true); $("wake").checked = false; }
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && $("wake").checked) setWake(true);
+  });
+
+  // PIN handling
+  var failCount = 0, lockUntil = 0;
+  async function sha(pin, salt) {
+    var data = new TextEncoder().encode(salt + ":" + pin);
+    var buf = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(buf)).map(function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  async function checkPin(pin) {
+    if (Date.now() < lockUntil) return "locked";
+    var ok = (await sha(pin, S.salt)) === S.pinHash;
+    if (ok) { failCount = 0; return "ok"; }
+    failCount++;
+    if (failCount >= 5) { lockUntil = Date.now() + 30000; failCount = 0; }
+    return "bad";
+  }
+
+  var mode = null;
+  function openDialog(m) {
+    mode = m;
+    var titles = { reset: "Reset total to 0", set: "Set total", changepin: "Change PIN", setpin: "Set a PIN" };
+    $("dlgTitle").textContent = titles[m];
+    $("lblOld").hidden = (m === "setpin");
+    $("lblNew").hidden = !(m === "changepin" || m === "setpin");
+    $("lblNum").hidden = (m !== "set");
+    $("lblOldText").textContent = m === "changepin" ? "Current PIN" : "PIN";
+    $("lblNewText").textContent = "New PIN (4 to 8 digits)";
+    $("fOld").value = ""; $("fNew").value = ""; $("fNum").value = "";
+    $("dlgMsg").textContent = ""; $("dlgMsg").className = "msg";
+    $("overlay").classList.add("open");
+    setTimeout(function () { (m === "setpin" ? $("fNew") : $("fOld")).focus(); }, 30);
+  }
+  function closeDialog() { $("overlay").classList.remove("open"); mode = null; }
+  function dlgErr(t) {
+    $("dlgMsg").textContent = t; $("dlgMsg").className = "msg err";
+    var d = $("dlg"); d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake");
+  }
+  function validPin(p) { return /^[0-9]{4,8}$/.test(p); }
+
+  async function setNewPin(p) {
+    S.salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    S.pinHash = await sha(p, S.salt);
+    save(); render(false);
+  }
+
+  $("dlg").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    if (!window.crypto || !crypto.subtle) { dlgErr("PIN needs a secure page (https)."); return; }
+    try {
+      if (mode === "setpin") {
+        var p = $("fNew").value;
+        if (!validPin(p)) { dlgErr("Use 4 to 8 digits."); return; }
+        await setNewPin(p); setMsg("PIN saved."); closeDialog(); return;
+      }
+      var res = await checkPin($("fOld").value);
+      if (res === "locked") { dlgErr("Too many wrong PINs. Wait 30 seconds."); return; }
+      if (res === "bad") { dlgErr("Wrong PIN."); return; }
+      if (mode === "reset") {
+        S.total = 0; S.since = Date.now(); S.lastPress = null; save(); render(true); setMsg("Total reset."); closeDialog();
+      } else if (mode === "set") {
+        var n = parseInt($("fNum").value, 10);
+        if (isNaN(n) || n < 0) { dlgErr("Enter a number, 0 or more."); return; }
+        S.total = n; save(); render(true); setMsg("Total set to " + n + "."); closeDialog();
+      } else if (mode === "changepin") {
+        var np = $("fNew").value;
+        if (!validPin(np)) { dlgErr("Use 4 to 8 digits for the new PIN."); return; }
+        await setNewPin(np); setMsg("PIN changed."); closeDialog();
+      }
+    } catch (e) { dlgErr("Something went wrong. Try again."); }
+  });
+  $("dlgCancel").addEventListener("click", closeDialog);
+
+  function needPin(m) { if (!S.pinHash) openDialog("setpin"); else openDialog(m); }
+  $("btnReset").addEventListener("click", function () { needPin("reset"); });
+  $("btnSetTotal").addEventListener("click", function () { needPin("set"); });
+  $("btnChangePin").addEventListener("click", function () { needPin("changepin"); });
+  $("btnSetPin").addEventListener("click", function () { openDialog("setpin"); });
+  $("btnConnect").addEventListener("click", connect);
+  $("btnDisconnect").addEventListener("click", disconnect);
+  $("wake").addEventListener("change", function (e) { setWake(e.target.checked); });
+
+  if (!navigator.bluetooth) setMsg("This browser has no Web Bluetooth. Open this page in Chrome on Android.", true);
+  render(false);
+})();
+</script>
+</body>
+</html>
